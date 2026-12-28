@@ -208,6 +208,7 @@
       gap: 16px;
       padding: 14px 0 11px;
     }
+    .bot-row + .bot-row { border-top: 1px solid #eee9df; }
     .bot-copy strong { display: block; font-size: 14px; }
     .bot-copy small { display: block; margin-top: 4px; color: #928b7f; font-size: 12px; }
     .switch {
@@ -246,6 +247,13 @@
       font-size: 11px;
     }
     .bot-status.active { color: #806035; background: #fbf1e3; }
+    .bot-status.warning { color: #9b522d; background: #fff0e7; }
+    .feature-status {
+      margin-top: 8px;
+      color: #898376;
+      font-size: 11px;
+    }
+    .feature-status.active { color: #806035; }
     .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     @media (max-width: 440px) {
       .page { margin-top: 27px; }
@@ -300,6 +308,21 @@
           </div>
           <button class="switch" id="bot-switch" role="switch" aria-checked="false" aria-label="Toggle bot mode"></button>
         </div>
+        <div class="bot-row">
+          <div class="bot-copy">
+            <strong>Infinite mode</strong>
+            <small>Grow the board when full · huge boards may lag</small>
+          </div>
+          <button class="switch" id="infinite-switch" role="switch" aria-checked="false" aria-label="Toggle infinite mode"></button>
+        </div>
+        <div class="feature-status" id="infinite-status" aria-live="polite">Infinite mode is off · classic 4×4 board</div>
+        <div class="bot-row">
+          <div class="bot-copy">
+            <strong>Even faster bot</strong>
+            <small>15 ms between moves · may cause lag on large boards</small>
+          </div>
+          <button class="switch" id="fast-switch" role="switch" aria-checked="false" aria-label="Toggle even faster bot"></button>
+        </div>
         <div class="bot-status" id="bot-status" aria-live="polite">
           <span class="status-dot"></span><span id="status-text">Bot is off · you're in control</span>
         </div>
@@ -312,6 +335,7 @@
       const SIZE = 4;
       const DIRECTIONS = ["left", "right", "up", "down"];
       const BOT_INTERVAL_MS = 90;
+      const FAST_BOT_INTERVAL_MS = 15;
       const boardElement = document.getElementById("board");
       const scoreElement = document.getElementById("score");
       const bestElement = document.getElementById("best");
@@ -319,9 +343,12 @@
       const overlayTitle = document.getElementById("overlay-title");
       const overlayCopy = document.getElementById("overlay-copy");
       const botSwitch = document.getElementById("bot-switch");
+      const infiniteSwitch = document.getElementById("infinite-switch");
+      const fastSwitch = document.getElementById("fast-switch");
       const botStatus = document.getElementById("bot-status");
       const statusText = document.getElementById("status-text");
       let board;
+      let boardSize = SIZE;
       let score;
       let best = Number(localStorage.getItem("2048-best") || 0);
       let won = false;
@@ -329,7 +356,8 @@
       let botThinking = false;
 
       function newGame() {
-        board = Array(SIZE * SIZE).fill(0);
+        boardSize = SIZE;
+        board = Array(boardSize * boardSize).fill(0);
         score = 0;
         won = false;
         overlay.hidden = true;
@@ -339,15 +367,38 @@
         updateBotStatus();
       }
 
+      function infiniteModeEnabled() {
+        return infiniteSwitch.getAttribute("aria-checked") === "true";
+      }
+
+      function expandBoard() {
+        const previousSize = boardSize;
+        const nextSize = previousSize + 1;
+        const expanded = Array(nextSize * nextSize).fill(0);
+        for (let row = 0; row < previousSize; row++) {
+          for (let col = 0; col < previousSize; col++) {
+            expanded[row * nextSize + col] = board[row * previousSize + col];
+          }
+        }
+        board = expanded;
+        boardSize = nextSize;
+      }
+
       function addRandomTile() {
-        const empty = [];
+        let empty = [];
         board.forEach((value, index) => { if (!value) empty.push(index); });
-        if (!empty.length) return;
+        if (!empty.length) {
+          if (!infiniteModeEnabled()) return;
+          expandBoard();
+          board.forEach((value, index) => { if (!value) empty.push(index); });
+        }
         const index = empty[Math.floor(Math.random() * empty.length)];
         board[index] = Math.random() < 0.9 ? 2 : 4;
       }
 
       function render() {
+        boardElement.style.gridTemplateColumns = `repeat(${boardSize}, minmax(0, 1fr))`;
+        boardElement.style.gridTemplateRows = `repeat(${boardSize}, minmax(0, 1fr))`;
         boardElement.replaceChildren();
         board.forEach((value, index) => {
           const tile = document.createElement("div");
@@ -358,11 +409,20 @@
             tile.textContent = value;
             tile.classList.add("filled", value <= 2048 ? `tile-${value}` : "tile-large");
           }
+          if (boardSize > SIZE) tile.style.fontSize = `${Math.max(9, 120 / boardSize)}px`;
           tile.dataset.index = index;
           boardElement.append(tile);
         });
         scoreElement.textContent = score.toLocaleString();
         bestElement.textContent = best.toLocaleString();
+        updateInfiniteStatus();
+      }
+
+      function updateInfiniteStatus() {
+        const enabled = infiniteModeEnabled();
+        const status = document.getElementById("infinite-status");
+        status.classList.toggle("active", enabled);
+        status.textContent = `Infinite mode is ${enabled ? "on" : "off"} · ${boardSize}×${boardSize} board`;
       }
 
       function move(direction) {
@@ -371,13 +431,13 @@
         let gained = 0;
         let changed = false;
 
-        for (let line = 0; line < SIZE; line++) {
+        for (let line = 0; line < boardSize; line++) {
           const indexes = [];
-          for (let offset = 0; offset < SIZE; offset++) {
-            if (direction === "left") indexes.push(line * SIZE + offset);
-            if (direction === "right") indexes.push(line * SIZE + (SIZE - 1 - offset));
-            if (direction === "up") indexes.push(offset * SIZE + line);
-            if (direction === "down") indexes.push((SIZE - 1 - offset) * SIZE + line);
+          for (let offset = 0; offset < boardSize; offset++) {
+            if (direction === "left") indexes.push(line * boardSize + offset);
+            if (direction === "right") indexes.push(line * boardSize + (boardSize - 1 - offset));
+            if (direction === "up") indexes.push(offset * boardSize + line);
+            if (direction === "down") indexes.push((boardSize - 1 - offset) * boardSize + line);
           }
           const values = indexes.map(index => board[index]).filter(Boolean);
           const merged = [];
@@ -391,7 +451,7 @@
               merged.push(values[i]);
             }
           }
-          while (merged.length < SIZE) merged.push(0);
+          while (merged.length < boardSize) merged.push(0);
           indexes.forEach((index, offset) => {
             if (next[index] !== merged[offset]) changed = true;
             next[index] = merged[offset];
@@ -406,11 +466,12 @@
           localStorage.setItem("2048-best", String(best));
         }
         addRandomTile();
+        if (infiniteModeEnabled() && !board.includes(0)) expandBoard();
         render();
-        if (!won && board.includes(2048)) {
+        if (!won && board.includes(2048) && !infiniteModeEnabled()) {
           won = true;
           showOverlay("You did it!", "You made 2048. Keep going or start a fresh board.", "Keep playing", false);
-        } else if (!canMove(board)) {
+        } else if (!infiniteModeEnabled() && !canMove(board)) {
           showOverlay("Game over", "No moves left. Give it another go?", "Try again", true);
         }
         return true;
@@ -426,11 +487,11 @@
 
       function canMove(state) {
         if (state.includes(0)) return true;
-        for (let row = 0; row < SIZE; row++) {
-          for (let col = 0; col < SIZE; col++) {
-            const index = row * SIZE + col;
-            if (col < SIZE - 1 && state[index] === state[index + 1]) return true;
-            if (row < SIZE - 1 && state[index] === state[index + SIZE]) return true;
+        for (let row = 0; row < boardSize; row++) {
+          for (let col = 0; col < boardSize; col++) {
+            const index = row * boardSize + col;
+            if (col < boardSize - 1 && state[index] === state[index + 1]) return true;
+            if (row < boardSize - 1 && state[index] === state[index + boardSize]) return true;
           }
         }
         return false;
@@ -446,13 +507,13 @@
         let result = null;
 
         const next = state.slice();
-        for (let line = 0; line < SIZE; line++) {
+        for (let line = 0; line < boardSize; line++) {
           const indexes = [];
-          for (let offset = 0; offset < SIZE; offset++) {
-            if (direction === "left") indexes.push(line * SIZE + offset);
-            if (direction === "right") indexes.push(line * SIZE + (SIZE - 1 - offset));
-            if (direction === "up") indexes.push(offset * SIZE + line);
-            if (direction === "down") indexes.push((SIZE - 1 - offset) * SIZE + line);
+          for (let offset = 0; offset < boardSize; offset++) {
+            if (direction === "left") indexes.push(line * boardSize + offset);
+            if (direction === "right") indexes.push(line * boardSize + (boardSize - 1 - offset));
+            if (direction === "up") indexes.push(offset * boardSize + line);
+            if (direction === "down") indexes.push((boardSize - 1 - offset) * boardSize + line);
           }
           const values = indexes.map(index => state[index]).filter(Boolean);
           const merged = [];
@@ -460,7 +521,7 @@
             if (values[i] === values[i + 1]) { merged.push(values[i] * 2); i++; }
             else merged.push(values[i]);
           }
-          while (merged.length < SIZE) merged.push(0);
+          while (merged.length < boardSize) merged.push(0);
           indexes.forEach((index, offset) => { next[index] = merged[offset]; });
         }
         if (next.some((value, index) => value !== state[index])) result = next;
@@ -483,29 +544,30 @@
           if (!state[i]) { empty++; continue; }
           const value = log2(state[i]);
           if (state[i] > max) max = state[i];
-          const row = Math.floor(i / SIZE), col = i % SIZE;
-          if (col < SIZE - 1 && state[i + 1]) smoothness -= Math.abs(value - log2(state[i + 1]));
-          if (row < SIZE - 1 && state[i + SIZE]) smoothness -= Math.abs(value - log2(state[i + SIZE]));
+          const row = Math.floor(i / boardSize), col = i % boardSize;
+          if (col < boardSize - 1 && state[i + 1]) smoothness -= Math.abs(value - log2(state[i + 1]));
+          if (row < boardSize - 1 && state[i + boardSize]) smoothness -= Math.abs(value - log2(state[i + boardSize]));
         }
         for (let axis = 0; axis < 2; axis++) {
-          let totals = [0, 0, 0, 0];
-          for (let line = 0; line < SIZE; line++) {
-            for (let offset = 0; offset < SIZE; offset++) {
-              const index = axis === 0 ? line * SIZE + offset : offset * SIZE + line;
+          let totals = Array(boardSize).fill(0);
+          for (let line = 0; line < boardSize; line++) {
+            for (let offset = 0; offset < boardSize; offset++) {
+              const index = axis === 0 ? line * boardSize + offset : offset * boardSize + line;
               if (!state[index]) continue;
               const value = log2(state[index]);
               totals[line] += value;
             }
           }
           let increasing = 0, decreasing = 0;
-          for (let i = 0; i < SIZE - 1; i++) {
+          for (let i = 0; i < boardSize - 1; i++) {
             increasing += Math.abs(totals[i] - totals[i + 1]);
             decreasing += Math.abs(totals[i + 1] - totals[i]);
           }
           monotonicity -= Math.min(increasing, decreasing);
         }
         const maxIndex = state.indexOf(max);
-        const cornerBonus = [0, 3, 12, 15].includes(maxIndex) ? log2(max) * 1.8 : 0;
+        const corners = [0, boardSize - 1, boardSize * (boardSize - 1), boardSize * boardSize - 1];
+        const cornerBonus = corners.includes(maxIndex) ? log2(max) * 1.8 : 0;
         return empty * 270 + smoothness * 3.5 + monotonicity * 1.7 + log2(max) * 1.2 + cornerBonus;
       }
 
@@ -553,8 +615,12 @@
 
       function updateBotStatus(message) {
         const enabled = botSwitch.getAttribute("aria-checked") === "true";
+        const fast = fastSwitch.getAttribute("aria-checked") === "true";
         botStatus.classList.toggle("active", enabled);
-        statusText.textContent = message || (enabled ? "Bot is on · finding a good move…" : "Bot is off · you're in control");
+        botStatus.classList.toggle("warning", fast);
+        statusText.textContent = message || (enabled
+          ? fast ? "Bot is on · fast mode may cause lag" : "Bot is on · finding a good move…"
+          : fast ? "Faster bot armed · may lag when bot mode is on" : "Bot is off · you're in control");
       }
 
       function stopBot() {
@@ -580,7 +646,7 @@
           } else {
             updateBotStatus(overlay.hidden ? undefined : "Board complete · start a new game");
           }
-        }, BOT_INTERVAL_MS);
+        }, fastSwitch.getAttribute("aria-checked") === "true" ? FAST_BOT_INTERVAL_MS : BOT_INTERVAL_MS);
       }
 
       document.addEventListener("keydown", event => {
@@ -621,6 +687,23 @@
         updateBotStatus();
         if (enabled) scheduleBot();
         else stopBot();
+      });
+      infiniteSwitch.addEventListener("click", () => {
+        const enabled = !infiniteModeEnabled();
+        infiniteSwitch.setAttribute("aria-checked", String(enabled));
+        if (enabled && !board.includes(0)) {
+          expandBoard();
+          overlay.hidden = true;
+          render();
+        } else {
+          updateInfiniteStatus();
+        }
+      });
+      fastSwitch.addEventListener("click", () => {
+        const enabled = fastSwitch.getAttribute("aria-checked") !== "true";
+        fastSwitch.setAttribute("aria-checked", String(enabled));
+        updateBotStatus();
+        if (botSwitch.getAttribute("aria-checked") === "true") scheduleBot();
       });
       document.getElementById("new-game").addEventListener("click", scheduleBot);
 
