@@ -319,7 +319,7 @@
         <div class="bot-row">
           <div class="bot-copy">
             <strong>Even faster bot</strong>
-            <small>15 ms between moves · may cause lag on large boards</small>
+            <small>Zero-delay moves · may freeze the browser on large boards</small>
           </div>
           <button class="switch" id="fast-switch" role="switch" aria-checked="false" aria-label="Toggle even faster bot"></button>
         </div>
@@ -335,7 +335,7 @@
       const SIZE = 4;
       const DIRECTIONS = ["left", "right", "up", "down"];
       const BOT_INTERVAL_MS = 90;
-      const FAST_BOT_INTERVAL_MS = 15;
+      const FAST_BOT_INTERVAL_MS = 0;
       const boardElement = document.getElementById("board");
       const scoreElement = document.getElementById("score");
       const bestElement = document.getElementById("best");
@@ -619,8 +619,8 @@
         botStatus.classList.toggle("active", enabled);
         botStatus.classList.toggle("warning", fast);
         statusText.textContent = message || (enabled
-          ? fast ? "Bot is on · fast mode may cause lag" : "Bot is on · finding a good move…"
-          : fast ? "Faster bot armed · may lag when bot mode is on" : "Bot is off · you're in control");
+          ? fast ? "Max-speed bot is on · may freeze the browser" : "Bot is on · finding a good move…"
+          : fast ? "Max-speed bot armed · may freeze the browser" : "Bot is off · you're in control");
       }
 
       function stopBot() {
