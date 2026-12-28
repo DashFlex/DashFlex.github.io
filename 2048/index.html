@@ -124,6 +124,7 @@
       transition: background .12s ease, transform .12s ease;
     }
     .tile.filled { animation: appear .14s ease-out; }
+    .board.fast-mode .tile { animation: none; transition: none; }
     @keyframes appear { from { transform: scale(.85); } to { transform: scale(1); } }
     .tile-2 { background: #eee4da; color: #776e65; }
     .tile-4 { background: #ede0c8; color: #776e65; }
@@ -349,6 +350,8 @@
       const statusText = document.getElementById("status-text");
       let board;
       let boardSize = SIZE;
+      let renderedSize = 0;
+      let tileElements = [];
       let score;
       let best = Number(localStorage.getItem("2048-best") || 0);
       let won = false;
@@ -399,19 +402,30 @@
       function render() {
         boardElement.style.gridTemplateColumns = `repeat(${boardSize}, minmax(0, 1fr))`;
         boardElement.style.gridTemplateRows = `repeat(${boardSize}, minmax(0, 1fr))`;
-        boardElement.replaceChildren();
+        boardElement.classList.toggle("fast-mode", fastSwitch.getAttribute("aria-checked") === "true");
+        if (renderedSize !== boardSize) {
+          const fragment = document.createDocumentFragment();
+          tileElements = Array.from({ length: boardSize * boardSize }, (_, index) => {
+            const tile = document.createElement("div");
+            tile.setAttribute("role", "gridcell");
+            tile.dataset.index = index;
+            if (boardSize > SIZE) tile.style.fontSize = `${Math.max(9, 120 / boardSize)}px`;
+            fragment.append(tile);
+            return tile;
+          });
+          boardElement.replaceChildren(fragment);
+          renderedSize = boardSize;
+        }
         board.forEach((value, index) => {
-          const tile = document.createElement("div");
-          tile.className = "tile";
-          tile.setAttribute("role", "gridcell");
-          tile.setAttribute("aria-label", value ? `Tile ${value}` : "Empty");
-          if (value) {
-            tile.textContent = value;
-            tile.classList.add("filled", value <= 2048 ? `tile-${value}` : "tile-large");
-          }
-          if (boardSize > SIZE) tile.style.fontSize = `${Math.max(9, 120 / boardSize)}px`;
-          tile.dataset.index = index;
-          boardElement.append(tile);
+          const tile = tileElements[index];
+          const className = value
+            ? `tile filled ${value <= 2048 ? `tile-${value}` : "tile-large"}`
+            : "tile";
+          if (tile.className !== className) tile.className = className;
+          const text = value ? String(value) : "";
+          if (tile.textContent !== text) tile.textContent = text;
+          const label = value ? `Tile ${value}` : "Empty";
+          if (tile.getAttribute("aria-label") !== label) tile.setAttribute("aria-label", label);
         });
         scoreElement.textContent = score.toLocaleString();
         bestElement.textContent = best.toLocaleString();
@@ -603,11 +617,12 @@
 
       function chooseMove() {
         let choice = null, bestValue = -Infinity;
+        const fast = fastSwitch.getAttribute("aria-checked") === "true";
         const cache = new Map();
         for (const direction of DIRECTIONS) {
           const next = shifted(board, direction);
           if (!next) continue;
-          const value = expectimax(next, 2, true, cache);
+          const value = fast ? evaluate(next) : expectimax(next, 2, true, cache);
           if (value > bestValue) { bestValue = value; choice = direction; }
         }
         return choice;
@@ -636,12 +651,13 @@
           botTimer = null;
           if (botSwitch.getAttribute("aria-checked") !== "true" || !overlay.hidden) return;
           botThinking = true;
-          updateBotStatus("Thinking through the board…");
+          const fast = fastSwitch.getAttribute("aria-checked") === "true";
+          if (!fast) updateBotStatus("Thinking through the board…");
           const direction = chooseMove();
           if (direction) move(direction);
           botThinking = false;
           if (botSwitch.getAttribute("aria-checked") === "true" && overlay.hidden) {
-            updateBotStatus("Bot is on · playing automatically");
+            if (!fast) updateBotStatus("Bot is on · playing automatically");
             scheduleBot();
           } else {
             updateBotStatus(overlay.hidden ? undefined : "Board complete · start a new game");
