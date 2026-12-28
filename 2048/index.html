@@ -336,7 +336,7 @@
       const SIZE = 4;
       const DIRECTIONS = ["left", "right", "up", "down"];
       const BOT_INTERVAL_MS = 90;
-      const FAST_BOT_INTERVAL_MS = 0;
+      const FAST_BATCH_BUDGET_MS = 32;
       const boardElement = document.getElementById("board");
       const scoreElement = document.getElementById("score");
       const bestElement = document.getElementById("best");
@@ -439,7 +439,7 @@
         status.textContent = `Infinite mode is ${enabled ? "on" : "off"} · ${boardSize}×${boardSize} board`;
       }
 
-      function move(direction) {
+      function move(direction, deferRender = false) {
         if (!overlay.hidden) return false;
         const next = board.slice();
         let gained = 0;
@@ -477,11 +477,11 @@
         score += gained;
         if (score > best) {
           best = score;
-          localStorage.setItem("2048-best", String(best));
+          if (!deferRender) localStorage.setItem("2048-best", String(best));
         }
         addRandomTile();
         if (infiniteModeEnabled() && !board.includes(0)) expandBoard();
-        render();
+        if (!deferRender) render();
         if (!won && board.includes(2048) && !infiniteModeEnabled()) {
           won = true;
           showOverlay("You did it!", "You made 2048. Keep going or start a fresh board.", "Keep playing", false);
@@ -644,25 +644,58 @@
         botThinking = false;
       }
 
+      function runFastBatch() {
+        botTimer = null;
+        if (botSwitch.getAttribute("aria-checked") !== "true" || !overlay.hidden) return;
+
+        const startedAt = performance.now();
+        do {
+          const direction = chooseMove();
+          if (!direction) {
+            if (infiniteModeEnabled() && !board.includes(0)) {
+              expandBoard();
+              continue;
+            }
+            showOverlay("Game over", "No moves left. Give it another go?", "Try again", true);
+            break;
+          }
+          if (!move(direction, true)) break;
+        } while (performance.now() - startedAt < FAST_BATCH_BUDGET_MS
+          && botSwitch.getAttribute("aria-checked") === "true"
+          && overlay.hidden);
+
+        localStorage.setItem("2048-best", String(best));
+        render();
+        if (botSwitch.getAttribute("aria-checked") === "true" && overlay.hidden) {
+          botTimer = setTimeout(runFastBatch, 0);
+        } else {
+          updateBotStatus(overlay.hidden ? undefined : "Board complete · start a new game");
+        }
+      }
+
       function scheduleBot() {
         stopBot();
         if (botSwitch.getAttribute("aria-checked") !== "true" || !overlay.hidden) return;
+        if (fastSwitch.getAttribute("aria-checked") === "true") {
+          botThinking = true;
+          botTimer = setTimeout(runFastBatch, 0);
+          return;
+        }
         botTimer = setTimeout(() => {
           botTimer = null;
           if (botSwitch.getAttribute("aria-checked") !== "true" || !overlay.hidden) return;
           botThinking = true;
-          const fast = fastSwitch.getAttribute("aria-checked") === "true";
-          if (!fast) updateBotStatus("Thinking through the board…");
+          updateBotStatus("Thinking through the board…");
           const direction = chooseMove();
           if (direction) move(direction);
           botThinking = false;
           if (botSwitch.getAttribute("aria-checked") === "true" && overlay.hidden) {
-            if (!fast) updateBotStatus("Bot is on · playing automatically");
+            updateBotStatus("Bot is on · playing automatically");
             scheduleBot();
           } else {
             updateBotStatus(overlay.hidden ? undefined : "Board complete · start a new game");
           }
-        }, fastSwitch.getAttribute("aria-checked") === "true" ? FAST_BOT_INTERVAL_MS : BOT_INTERVAL_MS);
+        }, BOT_INTERVAL_MS);
       }
 
       document.addEventListener("keydown", event => {
